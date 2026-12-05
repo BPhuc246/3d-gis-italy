@@ -127,7 +127,7 @@ export default function RoutePanel({
                     <strong>{r.name}</strong>
                     <span>
                       {r.stops.length} điểm dừng ·{" "}
-                      {r.totalDistanceKm ? `${r.totalDistanceKm} km` : "Đi bộ"}
+                      {geometry.totalDistanceMeters ? `${geometry.totalDistanceMeters} km` : "Đi bộ"}
                     </span>
                   </button>
                 ))}
