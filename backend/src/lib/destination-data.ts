@@ -2,7 +2,9 @@ import { pool } from "../db/pool";
 import { ASSET_BASE, publicUrl } from "./public-url";
 
 // Escape dấu nháy đơn để chèn an toàn vào chuỗi SQL
-const SQL_ASSET_BASE = ASSET_BASE.replace(/'/g, "''");
+const SQL_ASSET_BASE = (process.env.BACKEND_URL ?? "http://localhost:4000")
+  .replace(/\/+$/, "")
+  .replace(/'/g, "''");
 
 // Trả về URL tuyệt đối, ví dụ https://threed-gis-italy-backend.onrender.com/api/assets/<id>
 export const COVER_URL_SQL = `CASE WHEN d.cover_asset_id IS NULL THEN NULL

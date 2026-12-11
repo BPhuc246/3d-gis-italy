@@ -7,6 +7,7 @@ import {
   RegionDestination,
   DestinationDetail,
   RouteDetail,
+  RouteSummary,
 } from "../lib/api";
 import {
   loadLocalRegion,
@@ -23,7 +24,11 @@ import MapBoundary from "../components/MapBoundary";
 import RoutePanel from "../components/RoutePanel";
 import type { ActiveRouteView } from "../components/MapScene";
 import { usePhotoTourAvailable } from "../lib/usePhotoTour";
-import { buildRouteGeometry, formatDistance } from "../lib/routeGeometry";
+import {
+  buildRouteGeometry,
+  formatDistance,
+  type ComputedRouteGeometry,
+} from "../lib/routeGeometry";
 
 const MapScene = lazy(() => import("../components/MapScene"));
 
@@ -31,6 +36,40 @@ function readRouteParamFromHash(): string | null {
   const hash = window.location.hash.replace(/^#/, "");
   const search = hash.split("?")[1] ?? "";
   return new URLSearchParams(search).get("route");
+}
+
+// Dữ liệu thử cục bộ không có hình học do backend tính,
+// nên tính tại đây bằng đúng thuật toán dùng chung.
+type LocalRouteInput = Pick<
+  RouteDetail,
+  "routeId" | "name" | "description" | "path" | "stops"
+>;
+
+function withGeometry(route: LocalRouteInput): RouteDetail {
+  const geometry = buildRouteGeometry(route.stops);
+  return {
+    routeId: route.routeId,
+    name: route.name,
+    description: route.description,
+    path: route.path,
+    stops: route.stops,
+    geometry,
+    totalDistanceMeters: geometry.totalDistanceMeters,
+    totalDistanceKm: geometry.totalDistanceKm,
+    estimatedDurationMinutes: geometry.totalEstimatedMinutes,
+  };
+}
+
+function toSummary(detail: RouteDetail): RouteSummary {
+  return {
+    routeId: detail.routeId,
+    name: detail.name,
+    description: detail.description,
+    totalDistanceMeters: detail.totalDistanceMeters,
+    totalDistanceKm: detail.totalDistanceKm,
+    estimatedDurationMinutes: detail.estimatedDurationMinutes,
+    stopCount: detail.stops.length,
+  };
 }
 
 export default function MapPage({ slug }: { slug: string | null }) {
@@ -68,7 +107,11 @@ export default function MapPage({ slug }: { slug: string | null }) {
   const [sidebarView, setSidebarView] = useState<"places" | "route">(() =>
     readRouteParamFromHash() !== null ? "route" : "places",
   );
-  const [routes, setRoutes] = useState<RouteDetail[]>([]);
+  // Danh sách tuyến (nhẹ) và chi tiết đã tải, lưu theo routeId
+  const [routeSummaries, setRouteSummaries] = useState<RouteSummary[]>([]);
+  const [routeDetails, setRouteDetails] = useState<Record<string, RouteDetail>>(
+    {},
+  );
   const [routesLoading, setRoutesLoading] = useState(false);
   const [routesError, setRoutesError] = useState("");
   const [routeBuilderMode, setRouteBuilderMode] = useState<
@@ -123,41 +166,55 @@ export default function MapPage({ slug }: { slug: string | null }) {
     };
   }, [local, attempt]);
 
+  // Tải danh sách tuyến
   useEffect(() => {
     if (!routeMode) return;
     let active = true;
     setRoutesLoading(true);
     setRoutesError("");
-    const loader = local
-      ? loadLocalRoutes()
-      : api.routes
-          .list()
-          .then((list) =>
-            Promise.all(list.map((item) => api.routes.get(item.routeId))),
-          );
-    loader
-      .then((data) => {
+
+    const load = local
+      ? loadLocalRoutes().then((data) => {
+          const details = data.map(withGeometry);
+          return { summaries: details.map(toSummary), details };
+        })
+      : api.routes.list().then((list) => ({
+          summaries: list,
+          details: [] as RouteDetail[],
+        }));
+
+    load
+      .then(({ summaries, details }) => {
         if (!active) return;
-        setRoutes(data);
+        setRouteSummaries(summaries);
+        if (details.length) {
+          setRouteDetails(
+            Object.fromEntries(details.map((d) => [d.routeId, d])),
+          );
+        }
         if (
-          data.length &&
-          (!selectedRouteId || !data.some((r) => r.routeId === selectedRouteId))
+          summaries.length &&
+          !summaries.some((s) => s.routeId === selectedRouteId)
         ) {
-          setSelectedRouteId(data[0].routeId);
+          setSelectedRouteId(summaries[0].routeId);
         }
       })
       .catch(async (e: Error) => {
         if (localDemoAvailable && !local) {
           try {
-            const fallback = await loadLocalRoutes();
+            const details = (await loadLocalRoutes()).map(withGeometry);
             if (active) {
-              setRoutes(fallback);
-              if (fallback.length && !selectedRouteId)
-                setSelectedRouteId(fallback[0].routeId);
+              setRouteSummaries(details.map(toSummary));
+              setRouteDetails(
+                Object.fromEntries(details.map((d) => [d.routeId, d])),
+              );
+              if (details.length && !selectedRouteId) {
+                setSelectedRouteId(details[0].routeId);
+              }
               return;
             }
           } catch {
-            /* Fall through to error */
+            /* Rơi xuống nhánh báo lỗi */
           }
         }
         if (active) setRoutesError(e.message);
@@ -169,6 +226,41 @@ export default function MapPage({ slug }: { slug: string | null }) {
       active = false;
     };
   }, [routeMode, local]);
+
+  // Id của tuyến gợi ý đang hiển thị (dự phòng về tuyến đầu tiên)
+  const curatedRouteId = routeSummaries.some(
+    (s) => s.routeId === selectedRouteId,
+  )
+    ? selectedRouteId
+    : (routeSummaries[0]?.routeId ?? "");
+
+  // Tải chi tiết tuyến gợi ý đang chọn (kèm hình học từ backend), nếu chưa có trong cache
+  useEffect(() => {
+    if (
+      !routeMode ||
+      routeBuilderMode !== "curated" ||
+      !curatedRouteId ||
+      routeDetails[curatedRouteId]
+    )
+      return;
+    let active = true;
+    setRoutesLoading(true);
+    api.routes
+      .get(curatedRouteId)
+      .then((detail) => {
+        if (active)
+          setRouteDetails((prev) => ({ ...prev, [detail.routeId]: detail }));
+      })
+      .catch((e: Error) => {
+        if (active) setRoutesError(e.message);
+      })
+      .finally(() => {
+        if (active) setRoutesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [routeMode, routeBuilderMode, curatedRouteId, routeDetails]);
 
   useEffect(() => {
     setOverlay(null);
@@ -214,9 +306,7 @@ export default function MapPage({ slug }: { slug: string | null }) {
   const activeStops = useMemo(() => {
     if (!routeMode) return [];
     if (routeBuilderMode === "curated") {
-      const route =
-        routes.find((r) => r.routeId === selectedRouteId) ?? routes[0];
-      return route ? route.stops : [];
+      return curatedRouteId ? (routeDetails[curatedRouteId]?.stops ?? []) : [];
     }
     return customSlugs
       .map((s, idx) => {
@@ -236,16 +326,20 @@ export default function MapPage({ slug }: { slug: string | null }) {
   }, [
     routeMode,
     routeBuilderMode,
-    routes,
-    selectedRouteId,
+    curatedRouteId,
+    routeDetails,
     customSlugs,
     places,
   ]);
 
-  const routeGeometry = useMemo(
-    () => buildRouteGeometry(activeStops),
-    [activeStops],
-  );
+  // Gợi ý: dùng hình học từ backend. Tự chọn: tính trên frontend.
+  const routeGeometry = useMemo<ComputedRouteGeometry>(() => {
+    if (routeBuilderMode === "curated" && curatedRouteId) {
+      const detail = routeDetails[curatedRouteId];
+      if (detail) return detail.geometry;
+    }
+    return buildRouteGeometry(activeStops);
+  }, [routeBuilderMode, curatedRouteId, routeDetails, activeStops]);
 
   const activeRouteView: ActiveRouteView | null = useMemo(() => {
     if (!routeMode || activeStops.length < 2) return null;
@@ -375,10 +469,10 @@ export default function MapPage({ slug }: { slug: string | null }) {
 
         {sidebarView === "route" ? (
           <RoutePanel
-            routes={routes}
+            routes={routeSummaries}
             places={places}
             routeBuilderMode={routeBuilderMode}
-            selectedRouteId={selectedRouteId}
+            selectedRouteId={curatedRouteId}
             customSlugs={customSlugs}
             stops={activeStops}
             geometry={routeGeometry}
