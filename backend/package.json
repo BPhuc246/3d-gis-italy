@@ -8,6 +8,7 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "db:migrate": "tsx src/db/migrate.ts",
+    "sync:routes": "tsx src/scripts/syncRouteGeometry.ts",
     "db:demo": "tsx src/db/demo.ts",
     "db:demo:clear": "tsx src/db/demo.ts --clear",
     "test:integration": "tsx tests/integration.ts",

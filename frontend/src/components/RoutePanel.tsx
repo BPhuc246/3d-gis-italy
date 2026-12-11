@@ -1,4 +1,4 @@
-import type { RegionDestination, RouteDetail } from "../lib/api";
+import type { RegionDestination, RouteSummary } from "../lib/api";
 import {
   formatDistance,
   optimizeStopOrder,
@@ -7,7 +7,7 @@ import {
 } from "../lib/routeGeometry";
 
 type Props = {
-  routes: RouteDetail[];
+  routes: RouteSummary[];
   places: RegionDestination[];
   routeBuilderMode: "curated" | "custom";
   selectedRouteId: string;
@@ -126,8 +126,8 @@ export default function RoutePanel({
                   >
                     <strong>{r.name}</strong>
                     <span>
-                      {r.stops.length} điểm dừng ·{" "}
-                      {geometry.totalDistanceMeters ? `${geometry.totalDistanceMeters} km` : "Đi bộ"}
+                      {r.stopCount} điểm dừng ·{" "}
+                      {r.totalDistanceMeters > 0 ? formatDistance(r.totalDistanceMeters) : "Đi bộ"}
                     </span>
                   </button>
                 ))}

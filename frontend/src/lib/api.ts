@@ -1,3 +1,5 @@
+import type { ComputedRouteGeometry } from "./routeGeometry";
+
 export const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:4000";
 
 const TOKEN_KEY = "token";
@@ -103,8 +105,9 @@ export type RouteSummary = {
   routeId: string;
   name: string;
   description: string;
-  totalDistanceKm: number | null;
-  estimatedDurationMinutes: number | null;
+  totalDistanceMeters: number;
+  totalDistanceKm: number;
+  estimatedDurationMinutes: number;
   stopCount: number;
 };
 
@@ -123,6 +126,8 @@ export type RouteStop = {
 export type RouteDetail = Omit<RouteSummary, "stopCount"> & {
   path: GeoJsonGeometry | null;
   stops: RouteStop[];
+  // Hình học tính bởi backend (cùng thuật toán routeGeometry.ts): chặng, đường đi, thời gian
+  geometry: ComputedRouteGeometry;
 };
 
 export type FavoriteItem = {
