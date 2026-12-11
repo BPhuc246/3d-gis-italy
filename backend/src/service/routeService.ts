@@ -1,10 +1,6 @@
+import { buildRouteGeometry, ComputedRouteGeometry, RouteStopInput } from "./routeGeometry";
 import type { Pool } from "pg";
 import { COVER_URL_SQL } from "../lib/destination-data";
-import {
-  buildRouteGeometry,
-  type ComputedRouteGeometry,
-  type RouteStopInput,
-} from "../../../frontend/src/lib/routeGeometry";
 
 // Kiểu dữ liệu trả về (khớp với frontend/src/lib/api.ts)
 export type RouteSummaryDto = {
